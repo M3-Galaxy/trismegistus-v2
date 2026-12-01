@@ -1,0 +1,56 @@
+@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&family=Shippori+Mincho:wght@500;700&family=JetBrains+Mono:wght@400;600&display=swap');
+@import "tailwindcss";
+
+@theme {
+  /* 書斎・魔導書モチーフの落ち着いたダークパレット */
+  --color-bg: #141210;
+  --color-surface: #1e1b18;
+  --color-surface-elevated: #282420;
+  --color-ivory: #f2ede4;
+  --color-muted: #9e9589;
+  --color-accent: #d4b886;
+  --color-accent-strong: #e3c896;
+  --color-danger: #d96b6b;
+  --color-success: #79b88c;
+  --color-info: #7fa8d4;
+
+  --font-sans: "Noto Sans JP", "Hiragino Sans", "Meiryo", sans-serif;
+  --font-serif: "Shippori Mincho", serif;
+  --font-display: "Cinzel", serif;
+  --font-mono: "JetBrains Mono", monospace;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--color-bg);
+    color: var(--color-ivory);
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+  }
+}
+
+/* タッチ操作しやすいカスタムスクロールバー */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(212, 184, 134, 0.28);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(212, 184, 134, 0.5);
+}
+
+/* セーフエリア対応（スマホ下部ナビ用） */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
