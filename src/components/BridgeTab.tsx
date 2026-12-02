@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Copy, BookOpen, ScrollText, StickyNote, ChevronDown, ChevronUp, Sparkles, Users } from 'lucide-react';
+import { Copy, BookOpen, ScrollText, StickyNote, ChevronDown, ChevronUp, Sparkles, Users, Dices, X, Loader2 } from 'lucide-react';
 import { ActiveVitalState, CharacterSheet, PlayStyle, SessionMemo } from '../types';
 import { formatCharacterSummary } from '../lib/dice';
 import { copyToClipboard } from '../lib/storage';
+import { fetchRandomSpices } from '../lib/spice';
 import scenarioSkillMd from '../../skills/trismegistus-scenario/SKILL.md?raw';
 import gmSkillMd from '../../skills/trismegistus-gm/SKILL.md?raw';
 
@@ -38,8 +39,40 @@ export default function BridgeTab({
   const [scenarioWish, setScenarioWish] = useState(
     '現代日本、少し不気味だけど切なさもある短編ミステリーホラー（3〜4シーン程度）'
   );
+  const [spiceItems, setSpiceItems] = useState<Array<{ word: string; selected: boolean }>>([]);
+  const [spiceSource, setSpiceSource] = useState<'wikipedia' | 'fallback' | null>(null);
+  const [isFetchingSpice, setIsFetchingSpice] = useState(false);
   const [includeJson, setIncludeJson] = useState(false);
   const [openSkill, setOpenSkill] = useState<'scenario' | 'gm' | null>(null);
+
+  // Wikipedia APIからランダムなスパイスを3語取得する
+  const handleDrawSpices = async () => {
+    if (isFetchingSpice) return;
+    setIsFetchingSpice(true);
+    try {
+      const result = await fetchRandomSpices(3);
+      setSpiceItems(result.words.map((word) => ({ word, selected: true })));
+      setSpiceSource(result.source);
+      onNotify(
+        result.source === 'wikipedia'
+          ? 'Wikipediaからランダムスパイスを3語引きました！'
+          : 'オフライン予備辞書からランダムスパイスを3語引きました'
+      );
+    } finally {
+      setIsFetchingSpice(false);
+    }
+  };
+
+  const handleToggleSpice = (index: number) => {
+    setSpiceItems((prev) =>
+      prev.map((item, idx) => (idx === index ? { ...item, selected: !item.selected } : item))
+    );
+  };
+
+  const handleClearSpices = () => {
+    setSpiceItems([]);
+    setSpiceSource(null);
+  };
 
   // 相棒候補（主探索者以外の登録済み探索者）
   const buddyCandidates = characters
@@ -90,6 +123,19 @@ export default function BridgeTab({
           : '【同行する相棒（バディ）】未選択（あとで共有します）'
         : '';
 
+    const selectedSpices = spiceItems
+      .filter((item) => item.selected)
+      .map((item) => item.word);
+
+    const spiceBlock =
+      selectedSpices.length > 0
+        ? [
+            '【ランダムスパイス（発想のタネ）】',
+            selectedSpices.map((w) => `「${w}」`).join(' / '),
+            '※実在の固有名詞をそのまま出す必要はありません。これらの言葉の響き・概念・連想から自由に発想を広げ、舞台や事件の切り口、違和感の核として取り入れてください（1つを軸にしても、複数を意外な形で組み合わせても構いません）。',
+          ].join('\n')
+        : '';
+
     const prompt = [
       'これからクトゥルフ神話TRPG（第7版準拠）のセッションを始めたいです。',
       '登録済みの「trismegistus-scenario」スキルと「trismegistus-gm」スキルを使って進行をお願いします。',
@@ -97,6 +143,7 @@ export default function BridgeTab({
       `【進行スタイル】\n${styleInstruction}`,
       '',
       `【シナリオの要望】\n${scenarioWish.trim() || 'おまかせ（短編ホラー）'}`,
+      ...(spiceBlock ? ['', spiceBlock] : []),
       '',
       charBlock,
       ...(buddyBlock ? ['', buddyBlock] : []),
@@ -233,6 +280,80 @@ export default function BridgeTab({
             onChange={(e) => setScenarioWish(e.target.value)}
             className="w-full bg-bg border border-white/15 rounded-xl p-2.5 text-xs text-ivory focus:outline-none focus:border-accent"
           />
+        </div>
+
+        {/* ランダムスパイス（Wikipedia 3語シード） */}
+        <div className="bg-bg/70 border border-white/10 rounded-xl p-3 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Dices size={14} className="text-accent shrink-0" />
+              <span className="text-[11px] font-bold text-ivory truncate">
+                ランダムスパイス（任意）
+              </span>
+              {spiceSource === 'fallback' && (
+                <span className="text-[10px] text-muted shrink-0">予備辞書</span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {spiceItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearSpices}
+                  className="p-1 rounded-lg text-muted hover:text-ivory hover:bg-white/5 transition"
+                  title="スパイスをクリア"
+                  aria-label="スパイスをクリア"
+                >
+                  <X size={13} />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleDrawSpices}
+                disabled={isFetchingSpice}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-accent/15 hover:bg-accent/25 border border-accent/30 text-accent text-[11px] font-bold disabled:opacity-50 transition"
+              >
+                {isFetchingSpice ? (
+                  <>
+                    <Loader2 size={12} className="animate-spin" />
+                    取得中...
+                  </>
+                ) : (
+                  <>
+                    <Dices size={12} />
+                    {spiceItems.length > 0 ? '引き直す' : 'Wikipediaから3語引く'}
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {spiceItems.length === 0 ? (
+            <p className="text-[10px] text-muted leading-relaxed">
+              毎回違う舞台や切り口にしたいときに、日本語Wikipediaから完全ランダムで3語引いて発想のタネとして添えられます。
+            </p>
+          ) : (
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap gap-1.5">
+                {spiceItems.map((item, idx) => (
+                  <button
+                    key={`${item.word}-${idx}`}
+                    type="button"
+                    onClick={() => handleToggleSpice(idx)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] border transition ${
+                      item.selected
+                        ? 'bg-accent/20 border-accent/50 text-ivory font-bold'
+                        : 'bg-surface border-white/10 text-muted line-through opacity-60'
+                    }`}
+                  >
+                    {item.word}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[10px] text-muted leading-relaxed">
+                タップで採用ON/OFFを切り替えられます（選択中のワードがプロンプトに添えられます）。
+              </p>
+            </div>
+          )}
         </div>
 
         <label className="flex items-center gap-2 text-xs text-muted cursor-pointer">
