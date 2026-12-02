@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronUp,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { ActiveVitalState, CharacterSheet, DiceRollEntry } from '../types';
 import { DEFAULT_RP_CHIPS } from '../constants';
@@ -20,9 +21,13 @@ import { copyToClipboard } from '../lib/storage';
 interface PlayTabProps {
   character: CharacterSheet | null;
   vitals: ActiveVitalState | null;
+  buddy: CharacterSheet | null;
+  buddyVitals: ActiveVitalState | null;
   customChips: { label: string; text: string }[];
   onUpdateVitals: (next: ActiveVitalState) => void;
   onResetVitals: () => void;
+  onUpdateBuddyVitals: (next: ActiveVitalState) => void;
+  onResetBuddyVitals: () => void;
   onUpdateCustomChips: (chips: { label: string; text: string }[]) => void;
   onGoToCharacters: () => void;
   onNotify: (msg: string) => void;
@@ -39,13 +44,18 @@ const SAN_PRESETS = [
 export default function PlayTab({
   character,
   vitals,
+  buddy,
+  buddyVitals,
   customChips,
   onUpdateVitals,
   onResetVitals,
+  onUpdateBuddyVitals,
+  onResetBuddyVitals,
   onUpdateCustomChips,
   onGoToCharacters,
   onNotify,
 }: PlayTabProps) {
+  const [operatingActor, setOperatingActor] = useState<'main' | 'buddy'>('main');
   const [rpText, setRpText] = useState('');
   const [attachedRolls, setAttachedRolls] = useState<DiceRollEntry[]>([]);
   const [includeVitals, setIncludeVitals] = useState(true);
@@ -68,9 +78,19 @@ export default function PlayTab({
   // 自由ダイス式
   const [freeDiceExpr, setFreeDiceExpr] = useState('1d6');
 
+  // バディ2人プレイが有効かどうか & 現在操作中のキャラクター解決
+  const hasBuddy = Boolean(buddy && buddyVitals);
+  const effectiveActor: 'main' | 'buddy' = hasBuddy && operatingActor === 'buddy' ? 'buddy' : 'main';
+  const currentChar = effectiveActor === 'buddy' ? buddy : character;
+  const currentVitals = effectiveActor === 'buddy' ? buddyVitals : vitals;
+  const updateCurrentVitals =
+    effectiveActor === 'buddy' ? onUpdateBuddyVitals : onUpdateVitals;
+  const resetCurrentVitals =
+    effectiveActor === 'buddy' ? onResetBuddyVitals : onResetVitals;
+
   const sortedSkills = useMemo(() => {
-    if (!character) return [];
-    const list = [...character.skills].sort((a, b) => b.total - a.total);
+    if (!currentChar) return [];
+    const list = [...currentChar.skills].sort((a, b) => b.total - a.total);
     if (skillQuery.trim()) {
       return list.filter((s) => s.name.includes(skillQuery.trim()));
     }
@@ -79,9 +99,9 @@ export default function PlayTab({
       (s) => s.occupationalPoints > 0 || s.interestPoints > 0 || s.total >= 40
     );
     return trained.length > 0 ? trained : list.slice(0, 10);
-  }, [character, skillQuery, showAllSkills]);
+  }, [currentChar, skillQuery, showAllSkills]);
 
-  if (!character || !vitals) {
+  if (!character || !vitals || !currentChar || !currentVitals) {
     return (
       <div className="bg-surface border border-white/10 rounded-2xl p-8 text-center space-y-4 mt-4">
         <p className="font-serif text-base text-ivory">卓に出す探索者がまだいません</p>
@@ -99,26 +119,30 @@ export default function PlayTab({
   }
 
   // 不定の狂気ライン（1日のSAN減少が現在SANベースで20%以上）
-  const indefiniteThreshold = Math.max(1, Math.floor((vitals.currentSAN + vitals.dailySanLoss) / 5));
-  const isIndefiniteDanger = vitals.dailySanLoss >= indefiniteThreshold;
+  const indefiniteThreshold = Math.max(
+    1,
+    Math.floor((currentVitals.currentSAN + currentVitals.dailySanLoss) / 5)
+  );
+  const isIndefiniteDanger = currentVitals.dailySanLoss >= indefiniteThreshold;
+  const currentActorName = currentChar.personal_data.name || (effectiveActor === 'buddy' ? '相棒' : '探索者');
 
   const adjustVital = (field: keyof ActiveVitalState, delta: number) => {
-    const next = { ...vitals };
+    const next = { ...currentVitals };
     if (field === 'currentHP') {
-      next.currentHP = Math.max(0, Math.min(character.status.HP + 5, vitals.currentHP + delta));
+      next.currentHP = Math.max(0, Math.min(currentChar.status.HP + 5, currentVitals.currentHP + delta));
     } else if (field === 'currentMP') {
-      next.currentMP = Math.max(0, Math.min(character.status.MP + 5, vitals.currentMP + delta));
+      next.currentMP = Math.max(0, Math.min(currentChar.status.MP + 5, currentVitals.currentMP + delta));
     } else if (field === 'currentSAN') {
-      const nextSan = Math.max(0, Math.min(99, vitals.currentSAN + delta));
-      const actualDiff = vitals.currentSAN - nextSan;
+      const nextSan = Math.max(0, Math.min(99, currentVitals.currentSAN + delta));
+      const actualDiff = currentVitals.currentSAN - nextSan;
       next.currentSAN = nextSan;
       if (actualDiff > 0) {
-        next.dailySanLoss = vitals.dailySanLoss + actualDiff;
+        next.dailySanLoss = currentVitals.dailySanLoss + actualDiff;
       }
     } else if (field === 'currentLUK') {
-      next.currentLUK = Math.max(0, Math.min(99, vitals.currentLUK + delta));
+      next.currentLUK = Math.max(0, Math.min(99, currentVitals.currentLUK + delta));
     }
-    onUpdateVitals(next);
+    updateCurrentVitals(next);
   };
 
   const pushRoll = (entry: DiceRollEntry) => {
@@ -128,20 +152,20 @@ export default function PlayTab({
   };
 
   const handleSkillRoll = (label: string, target: number) => {
-    const entry = rollCoC7Skill(label, target);
+    const entry = rollCoC7Skill(label, target, hasBuddy ? currentActorName : undefined);
     pushRoll(entry);
   };
 
   const handleSanCheck = () => {
     const rolled = rollDie(100);
-    const isSuccess = rolled <= vitals.currentSAN;
+    const isSuccess = rolled <= currentVitals.currentSAN;
     const expr = isSuccess ? sanSuccessExpr : sanFailExpr;
     const loss = rollExpression(expr);
-    const nextSan = Math.max(0, vitals.currentSAN - loss.total);
-    const nextDaily = vitals.dailySanLoss + loss.total;
+    const nextSan = Math.max(0, currentVitals.currentSAN - loss.total);
+    const nextDaily = currentVitals.dailySanLoss + loss.total;
 
-    onUpdateVitals({
-      ...vitals,
+    updateCurrentVitals({
+      ...currentVitals,
       currentSAN: nextSan,
       dailySanLoss: nextDaily,
     });
@@ -159,16 +183,17 @@ export default function PlayTab({
         : nextDaily >= indefiniteThreshold
         ? ' ※不定の狂気ライン到達'
         : '';
-
-    const formattedText = `【SANチェック】目標${vitals.currentSAN} → 1d100=${rolled} 【${statusLabel}】 SAN-${loss.total} (${expr}: ${loss.detail}) → SAN ${nextSan}/${character.status.SAN}${madnessNote}`;
+    const prefix = hasBuddy ? `【SANチェック（${currentActorName}）】` : '【SANチェック】';
+    const formattedText = `${prefix}目標${currentVitals.currentSAN} → 1d100=${rolled} 【${statusLabel}】 SAN-${loss.total} (${expr}: ${loss.detail}) → SAN ${nextSan}/${currentChar.status.SAN}${madnessNote}`;
 
     pushRoll({
       id: `${now.getTime()}-san`,
       timestamp,
+      actorName: hasBuddy ? currentActorName : undefined,
       label: 'SANチェック',
       expression: `1d100 / ${expr}`,
       rolled,
-      target: vitals.currentSAN,
+      target: currentVitals.currentSAN,
       formattedText,
     });
   };
@@ -181,32 +206,44 @@ export default function PlayTab({
       minute: '2-digit',
       second: '2-digit',
     });
+    const prefix = hasBuddy ? `【ダイス（${currentActorName}）】` : '【ダイス】';
     pushRoll({
       id: `${now.getTime()}-free`,
       timestamp,
+      actorName: hasBuddy ? currentActorName : undefined,
       label: `ダイス(${freeDiceExpr})`,
       expression: freeDiceExpr,
       rolled: res.total,
-      formattedText: `【ダイス】${freeDiceExpr} → ${res.detail}`,
+      formattedText: `${prefix}${freeDiceExpr} → ${res.detail}`,
     });
   };
 
   // Gemini貼り付け用の1ターン分テキストを組み立て
   const buildTurnMessage = () => {
     const lines: string[] = [];
-    const name = character.personal_data.name || '探索者';
+    const mainName = character.personal_data.name || '探索者';
 
     if (rpText.trim()) {
-      lines.push(`【行動・セリフ（${name}）】`);
+      lines.push(`【行動・セリフ（${mainName}）】`);
       lines.push(rpText.trim());
     }
     if (attachedRolls.length > 0) {
       attachedRolls.forEach((r) => lines.push(r.formattedText));
     }
     if (includeVitals) {
-      lines.push(
-        `【現在値】HP: ${vitals.currentHP}/${character.status.HP} / MP: ${vitals.currentMP}/${character.status.MP} / SAN: ${vitals.currentSAN}/${character.status.SAN} / 幸運: ${vitals.currentLUK}`
-      );
+      if (hasBuddy && buddy && buddyVitals) {
+        const buddyName = buddy.personal_data.name || '相棒';
+        lines.push(
+          `【現在値（${mainName}）】HP: ${vitals.currentHP}/${character.status.HP} / MP: ${vitals.currentMP}/${character.status.MP} / SAN: ${vitals.currentSAN}/${character.status.SAN} / 幸運: ${vitals.currentLUK}`
+        );
+        lines.push(
+          `【現在値（${buddyName}）】HP: ${buddyVitals.currentHP}/${buddy.status.HP} / MP: ${buddyVitals.currentMP}/${buddy.status.MP} / SAN: ${buddyVitals.currentSAN}/${buddy.status.SAN} / 幸運: ${buddyVitals.currentLUK}`
+        );
+      } else {
+        lines.push(
+          `【現在値】HP: ${vitals.currentHP}/${character.status.HP} / MP: ${vitals.currentMP}/${character.status.MP} / SAN: ${vitals.currentSAN}/${character.status.SAN} / 幸運: ${vitals.currentLUK}`
+        );
+      }
     }
     return lines.join('\n');
   };
@@ -242,15 +279,78 @@ export default function PlayTab({
 
   return (
     <div className="space-y-4 pb-6">
+      {/* ⓪ バディ2人プレイ時のみ表示：主探索者 ⇔ 相棒 ワンタップ切替バー */}
+      {hasBuddy && buddy && buddyVitals && (
+        <div className="bg-surface rounded-2xl border border-info/30 p-2 space-y-1.5">
+          <div className="flex items-center justify-between px-1.5">
+            <span className="text-[10px] font-bold text-info flex items-center gap-1">
+              <Users size={12} />
+              バディ2人プレイ中（タップでダイス・バイタル対象を切替）
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              onClick={() => setOperatingActor('main')}
+              className={`rounded-xl px-3 py-2 text-left border transition ${
+                effectiveActor === 'main'
+                  ? 'bg-accent/20 border-accent/60 text-ivory'
+                  : 'bg-bg/70 border-white/10 text-muted hover:text-ivory'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-xs font-bold truncate">
+                  {character.personal_data.name || '主探索者'}
+                </span>
+                <span className="text-[9px] px-1.5 py-0.5 rounded bg-accent/20 text-accent shrink-0">
+                  主
+                </span>
+              </div>
+              <div className="text-[10px] font-mono text-muted mt-0.5">
+                HP {vitals.currentHP}/{character.status.HP} ・ SAN {vitals.currentSAN}
+              </div>
+            </button>
+            <button
+              onClick={() => setOperatingActor('buddy')}
+              className={`rounded-xl px-3 py-2 text-left border transition ${
+                effectiveActor === 'buddy'
+                  ? 'bg-info/20 border-info/60 text-ivory'
+                  : 'bg-bg/70 border-white/10 text-muted hover:text-ivory'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-xs font-bold truncate">
+                  {buddy.personal_data.name || '相棒'}
+                </span>
+                <span className="text-[9px] px-1.5 py-0.5 rounded bg-info/20 text-info shrink-0">
+                  相棒
+                </span>
+              </div>
+              <div className="text-[10px] font-mono text-muted mt-0.5">
+                HP {buddyVitals.currentHP}/{buddy.status.HP} ・ SAN {buddyVitals.currentSAN}
+              </div>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ① 常時ステータスバー（HP / MP / SAN / 幸運） */}
-      <section className="bg-surface rounded-2xl border border-white/10 p-3.5 space-y-3">
+      <section
+        className={`bg-surface rounded-2xl border p-3.5 space-y-3 ${
+          effectiveActor === 'buddy' ? 'border-info/40' : 'border-white/10'
+        }`}
+      >
         <div className="flex items-center justify-between">
           <div>
-            <div className="font-serif font-bold text-base text-ivory leading-tight">
-              {character.personal_data.name || '無名の探索者'}
+            <div className="font-serif font-bold text-base text-ivory leading-tight flex items-center gap-1.5">
+              {currentChar.personal_data.name || '無名の探索者'}
+              {effectiveActor === 'buddy' && (
+                <span className="text-[10px] font-sans font-bold px-1.5 py-0.5 rounded bg-info/20 text-info">
+                  相棒
+                </span>
+              )}
             </div>
             <div className="text-[11px] text-muted">
-              {character.personal_data.occupation || '職業未設定'} / DB {character.status.DB}
+              {currentChar.personal_data.occupation || '職業未設定'} / DB {currentChar.status.DB}
             </div>
           </div>
           <div className="flex items-center gap-1.5">
@@ -267,9 +367,9 @@ export default function PlayTab({
             </button>
             <button
               onClick={() => {
-                if (window.confirm('HP・MP・SAN・幸運を初期値に戻しますか？')) {
-                  onResetVitals();
-                  onNotify('ステータスを初期値に戻しました');
+                if (window.confirm(`${currentActorName} のHP・MP・SAN・幸運を初期値に戻しますか？`)) {
+                  resetCurrentVitals();
+                  onNotify(`${currentActorName} のステータスを初期値に戻しました`);
                 }
               }}
               className="p-1.5 rounded-lg bg-white/5 text-muted hover:text-ivory"
@@ -287,8 +387,8 @@ export default function PlayTab({
             <div>
               <div className="text-[10px] text-muted font-bold">HP</div>
               <div className="font-mono font-bold text-base text-danger">
-                {vitals.currentHP}
-                <span className="text-xs text-muted font-normal">/{character.status.HP}</span>
+                {currentVitals.currentHP}
+                <span className="text-xs text-muted font-normal">/{currentChar.status.HP}</span>
               </div>
             </div>
             <div className="flex gap-1">
@@ -312,8 +412,8 @@ export default function PlayTab({
             <div>
               <div className="text-[10px] text-muted font-bold">MP</div>
               <div className="font-mono font-bold text-base text-info">
-                {vitals.currentMP}
-                <span className="text-xs text-muted font-normal">/{character.status.MP}</span>
+                {currentVitals.currentMP}
+                <span className="text-xs text-muted font-normal">/{currentChar.status.MP}</span>
               </div>
             </div>
             <div className="flex gap-1">
@@ -337,8 +437,8 @@ export default function PlayTab({
             <div>
               <div className="text-[10px] text-accent font-bold">SAN</div>
               <div className="font-mono font-bold text-base text-accent">
-                {vitals.currentSAN}
-                <span className="text-xs text-muted font-normal">/{character.status.SAN}</span>
+                {currentVitals.currentSAN}
+                <span className="text-xs text-muted font-normal">/{currentChar.status.SAN}</span>
               </div>
             </div>
             <div className="flex gap-1">
@@ -360,14 +460,14 @@ export default function PlayTab({
           {/* 幸運 */}
           <div className="bg-bg/75 rounded-xl p-2.5 border border-white/5 flex items-center justify-between">
             <button
-              onClick={() => handleSkillRoll('幸運', vitals.currentLUK)}
+              onClick={() => handleSkillRoll('幸運', currentVitals.currentLUK)}
               className="text-left"
               title="タップで幸運ロール"
             >
               <div className="text-[10px] text-muted font-bold flex items-center gap-1">
                 幸運 <Dices size={10} className="text-accent" />
               </div>
-              <div className="font-mono font-bold text-base text-ivory">{vitals.currentLUK}</div>
+              <div className="font-mono font-bold text-base text-ivory">{currentVitals.currentLUK}</div>
             </button>
             <div className="flex gap-1">
               <button
@@ -395,13 +495,13 @@ export default function PlayTab({
           }`}
         >
           <span>
-            本日のSAN減少: <strong className="font-mono">{vitals.dailySanLoss}</strong> / 不定ライン{' '}
+            本日のSAN減少: <strong className="font-mono">{currentVitals.dailySanLoss}</strong> / 不定ライン{' '}
             <strong className="font-mono">{indefiniteThreshold}</strong>
             {isIndefiniteDanger && ' 【不定の狂気！】'}
           </span>
-          {vitals.dailySanLoss > 0 && (
+          {currentVitals.dailySanLoss > 0 && (
             <button
-              onClick={() => onUpdateVitals({ ...vitals, dailySanLoss: 0 })}
+              onClick={() => updateCurrentVitals({ ...currentVitals, dailySanLoss: 0 })}
               className="underline text-[10px] ml-2 shrink-0"
             >
               累計リセット
@@ -455,7 +555,7 @@ export default function PlayTab({
               className="w-full bg-danger text-white font-bold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 active:scale-[0.99] transition"
             >
               <Skull size={15} />
-              SANチェックを実行（現在SAN {vitals.currentSAN}）
+              {hasBuddy ? `${currentActorName} の` : ''}SANチェックを実行（現在SAN {currentVitals.currentSAN}）
             </button>
           </div>
         )}
@@ -587,7 +687,7 @@ export default function PlayTab({
               onChange={(e) => setIncludeVitals(e.target.checked)}
               className="accent-[#d4b886] w-4 h-4"
             />
-            現在HP/MP/SANを添える
+            {hasBuddy ? '2人分の現在HP/MP/SANを添える' : '現在HP/MP/SANを添える'}
           </label>
           <button
             onClick={handleCopyTurn}
@@ -603,8 +703,19 @@ export default function PlayTab({
       <section className="bg-surface rounded-2xl border border-white/10 p-3.5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-xs font-bold text-ivory flex items-center gap-1.5">
-            <Dices size={15} className="text-accent" />
+            <Dices size={15} className={effectiveActor === 'buddy' ? 'text-info' : 'text-accent'} />
             ワンタップ判定（1d100）
+            {hasBuddy && (
+              <span
+                className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                  effectiveActor === 'buddy'
+                    ? 'bg-info/20 text-info'
+                    : 'bg-accent/20 text-accent'
+                }`}
+              >
+                {currentActorName}
+              </span>
+            )}
           </h2>
           <button
             onClick={() => setShowAllSkills((v) => !v)}
@@ -630,13 +741,13 @@ export default function PlayTab({
         {/* 能力値クイックロール */}
         <div className="flex gap-1.5 overflow-x-auto pb-1">
           {[
-            { label: 'アイデア', val: character.status.IDA },
-            { label: '知識', val: character.status.KNOW },
-            { label: 'STR', val: character.characteristics.STR },
-            { label: 'CON', val: character.characteristics.CON },
-            { label: 'POW', val: character.characteristics.POW },
-            { label: 'DEX', val: character.characteristics.DEX },
-            { label: 'APP', val: character.characteristics.APP },
+            { label: 'アイデア', val: currentChar.status.IDA },
+            { label: '知識', val: currentChar.status.KNOW },
+            { label: 'STR', val: currentChar.characteristics.STR },
+            { label: 'CON', val: currentChar.characteristics.CON },
+            { label: 'POW', val: currentChar.characteristics.POW },
+            { label: 'DEX', val: currentChar.characteristics.DEX },
+            { label: 'APP', val: currentChar.characteristics.APP },
           ].map((st) => (
             <button
               key={st.label}

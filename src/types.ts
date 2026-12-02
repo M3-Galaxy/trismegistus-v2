@@ -94,6 +94,7 @@ export type CoC7Judgement =
 export interface DiceRollEntry {
   id: string;
   timestamp: string;
+  actorName?: string;
   label: string;
   expression: string;
   rolled: number;
@@ -101,6 +102,9 @@ export interface DiceRollEntry {
   judgement?: CoC7Judgement;
   formattedText: string;
 }
+
+// セッションの進行スタイル（3モード）
+export type PlayStyle = 'gm_and_buddy' | 'gm_and_support' | 'gm_only';
 
 // セッション中の進行メモ
 export interface SessionMemo {

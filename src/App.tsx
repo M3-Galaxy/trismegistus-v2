@@ -1,16 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { Dices, Users, BookOpen } from 'lucide-react';
-import { ActiveVitalState, AppTab, CharacterSheet, SessionMemo } from './types';
+import { ActiveVitalState, AppTab, CharacterSheet, PlayStyle, SessionMemo } from './types';
 import { createInitialVitals } from './lib/dice';
 import {
+  loadBuddyIndex,
   loadCharacters,
   loadCustomChips,
   loadMemo,
+  loadPlayStyle,
   loadSelectedIndex,
   loadVitalsMap,
+  saveBuddyIndex,
   saveCharacters,
   saveCustomChips,
   saveMemo,
+  savePlayStyle,
   saveSelectedIndex,
   saveVitalsMap,
 } from './lib/storage';
@@ -22,6 +26,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('play');
   const [characters, setCharacters] = useState<CharacterSheet[]>(() => loadCharacters());
   const [selectedIndex, setSelectedIndex] = useState<number>(() => loadSelectedIndex());
+  const [buddyIndex, setBuddyIndex] = useState<number | null>(() => loadBuddyIndex());
+  const [playStyle, setPlayStyle] = useState<PlayStyle>(() => loadPlayStyle());
   const [vitalsMap, setVitalsMap] = useState<Record<string, ActiveVitalState>>(() =>
     loadVitalsMap()
   );
@@ -34,6 +40,8 @@ export default function App() {
   // ローカルストレージへ自動保存
   useEffect(() => saveCharacters(characters), [characters]);
   useEffect(() => saveSelectedIndex(selectedIndex), [selectedIndex]);
+  useEffect(() => saveBuddyIndex(buddyIndex), [buddyIndex]);
+  useEffect(() => savePlayStyle(playStyle), [playStyle]);
   useEffect(() => saveVitalsMap(vitalsMap), [vitalsMap]);
   useEffect(() => saveMemo(memo), [memo]);
   useEffect(() => saveCustomChips(customChips), [customChips]);
@@ -47,6 +55,24 @@ export default function App() {
     : '';
   const activeVitals = activeCharacter
     ? vitalsMap[activeVitalKey] || createInitialVitals(activeCharacter)
+    : null;
+
+  // 相棒（バディ）探索者の安全な解決（主探索者と重複・範囲外は null）
+  const safeBuddyIndex =
+    buddyIndex !== null &&
+    buddyIndex >= 0 &&
+    buddyIndex < characters.length &&
+    buddyIndex !== safeIndex
+      ? buddyIndex
+      : null;
+  const isBuddyMode = playStyle === 'gm_and_buddy' && safeBuddyIndex !== null;
+  const activeBuddy = isBuddyMode && safeBuddyIndex !== null ? characters[safeBuddyIndex] : null;
+  const buddyVitalKey =
+    activeBuddy && safeBuddyIndex !== null
+      ? `${safeBuddyIndex}-${activeBuddy.personal_data.name}`
+      : '';
+  const activeBuddyVitals = activeBuddy
+    ? vitalsMap[buddyVitalKey] || createInitialVitals(activeBuddy)
     : null;
 
   const notify = (msg: string) => {
@@ -74,6 +100,12 @@ export default function App() {
     if (selectedIndex >= index && selectedIndex > 0) {
       setSelectedIndex((i) => i - 1);
     }
+    setBuddyIndex((prev) => {
+      if (prev === null) return null;
+      if (prev === index) return null;
+      if (prev > index) return prev - 1;
+      return prev;
+    });
   };
 
   const handleUpdateVitals = (next: ActiveVitalState) => {
@@ -86,6 +118,19 @@ export default function App() {
     setVitalsMap((prev) => ({
       ...prev,
       [activeVitalKey]: createInitialVitals(activeCharacter),
+    }));
+  };
+
+  const handleUpdateBuddyVitals = (next: ActiveVitalState) => {
+    if (!buddyVitalKey) return;
+    setVitalsMap((prev) => ({ ...prev, [buddyVitalKey]: next }));
+  };
+
+  const handleResetBuddyVitals = () => {
+    if (!activeBuddy || !buddyVitalKey) return;
+    setVitalsMap((prev) => ({
+      ...prev,
+      [buddyVitalKey]: createInitialVitals(activeBuddy),
     }));
   };
 
@@ -123,9 +168,13 @@ export default function App() {
             <PlayTab
               character={activeCharacter}
               vitals={activeVitals}
+              buddy={activeBuddy}
+              buddyVitals={activeBuddyVitals}
               customChips={customChips}
               onUpdateVitals={handleUpdateVitals}
               onResetVitals={handleResetVitals}
+              onUpdateBuddyVitals={handleUpdateBuddyVitals}
+              onResetBuddyVitals={handleResetBuddyVitals}
               onUpdateCustomChips={setCustomChips}
               onGoToCharacters={() => setActiveTab('characters')}
               onNotify={notify}
@@ -147,6 +196,13 @@ export default function App() {
             <BridgeTab
               character={activeCharacter}
               vitals={activeVitals}
+              characters={characters}
+              selectedIndex={safeIndex}
+              buddyIndex={safeBuddyIndex}
+              buddyVitals={activeBuddyVitals}
+              playStyle={playStyle}
+              onChangePlayStyle={setPlayStyle}
+              onChangeBuddyIndex={setBuddyIndex}
               memo={memo}
               onUpdateMemo={setMemo}
               onNotify={notify}

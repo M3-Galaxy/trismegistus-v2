@@ -72,7 +72,8 @@ export default function CharacterEditor({
     key: keyof CharacterSheet['characteristics'],
     value: number
   ) => {
-    const clamped = Math.max(5, Math.min(99, Number.isNaN(value) ? 5 : value));
+    // AIキャラなど STR/SIZ=0 の探索者にも対応するため下限を0に設定
+    const clamped = Math.max(0, Math.min(99, Number.isNaN(value) ? 0 : value));
     const nextChars = { ...sheet.characteristics, [key]: clamped };
     const patch = recalculateSheet(
       nextChars,
@@ -393,7 +394,7 @@ export default function CharacterEditor({
                 </label>
                 <input
                   type="number"
-                  min={5}
+                  min={0}
                   max={99}
                   value={sheet.characteristics[key]}
                   onChange={(e) => handleCharChange(key, parseInt(e.target.value, 10))}

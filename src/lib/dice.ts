@@ -51,17 +51,19 @@ export function judgeCoC7(rolled: number, target: number): CoC7Judgement {
   return '失敗';
 }
 
-// 1d100技能判定を実行してエントリを返す
-export function rollCoC7Skill(label: string, target: number): DiceRollEntry {
+// 1d100技能判定を実行してエントリを返す（actorName指定時はバディ2人プレイ用に名前を付与）
+export function rollCoC7Skill(label: string, target: number, actorName?: string): DiceRollEntry {
   const rolled = rollDie(100);
   const judgement = judgeCoC7(rolled, target);
   const now = new Date();
   const timestamp = now.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  const formattedText = `【判定】${label} (目標${target}) → 1d100=${rolled} 【${judgement}】`;
+  const prefix = actorName ? `【判定（${actorName}）】` : '【判定】';
+  const formattedText = `${prefix}${label} (目標${target}) → 1d100=${rolled} 【${judgement}】`;
 
   return {
     id: `${now.getTime()}-${Math.random().toString(36).slice(2, 7)}`,
     timestamp,
+    actorName,
     label,
     expression: '1d100',
     rolled,

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Copy, BookOpen, ScrollText, StickyNote, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
-import { ActiveVitalState, CharacterSheet, SessionMemo } from '../types';
+import { Copy, BookOpen, ScrollText, StickyNote, ChevronDown, ChevronUp, Sparkles, Users } from 'lucide-react';
+import { ActiveVitalState, CharacterSheet, PlayStyle, SessionMemo } from '../types';
 import { formatCharacterSummary } from '../lib/dice';
 import { copyToClipboard } from '../lib/storage';
 import scenarioSkillMd from '../../skills/trismegistus-scenario/SKILL.md?raw';
@@ -9,6 +9,13 @@ import gmSkillMd from '../../skills/trismegistus-gm/SKILL.md?raw';
 interface BridgeTabProps {
   character: CharacterSheet | null;
   vitals: ActiveVitalState | null;
+  characters: CharacterSheet[];
+  selectedIndex: number;
+  buddyIndex: number | null;
+  buddyVitals: ActiveVitalState | null;
+  playStyle: PlayStyle;
+  onChangePlayStyle: (style: PlayStyle) => void;
+  onChangeBuddyIndex: (index: number | null) => void;
   memo: SessionMemo;
   onUpdateMemo: (next: SessionMemo) => void;
   onNotify: (msg: string) => void;
@@ -17,6 +24,13 @@ interface BridgeTabProps {
 export default function BridgeTab({
   character,
   vitals,
+  characters,
+  selectedIndex,
+  buddyIndex,
+  buddyVitals,
+  playStyle,
+  onChangePlayStyle,
+  onChangeBuddyIndex,
   memo,
   onUpdateMemo,
   onNotify,
@@ -24,21 +38,57 @@ export default function BridgeTab({
   const [scenarioWish, setScenarioWish] = useState(
     '現代日本、少し不気味だけど切なさもある短編ミステリーホラー（3〜4シーン程度）'
   );
-  const [playStyle, setPlayStyle] = useState<'gm_and_partner' | 'gm_only'>('gm_and_partner');
   const [includeJson, setIncludeJson] = useState(false);
   const [openSkill, setOpenSkill] = useState<'scenario' | 'gm' | null>(null);
 
+  // 相棒候補（主探索者以外の登録済み探索者）
+  const buddyCandidates = characters
+    .map((c, idx) => ({ c, idx }))
+    .filter(({ idx }) => idx !== selectedIndex);
+  const selectedBuddy =
+    playStyle === 'gm_and_buddy' && buddyIndex !== null ? characters[buddyIndex] || null : null;
+
   const handleCopyStartPrompt = async () => {
-    const styleInstruction =
-      playStyle === 'gm_and_partner'
-        ? 'GMとして進行しつつ、探索者に同行する相棒キャラクターも兼任してロールプレイしてください。'
-        : 'GM専任として情景描写とNPCのロールプレイを行ってください。';
+    let styleInstruction = '';
+    if (playStyle === 'gm_and_buddy') {
+      const buddyName = selectedBuddy?.personal_data.name || '相棒';
+      styleInstruction = [
+        `【モード：GM兼バディ（2人プレイ・両方ダイス）】`,
+        `GMとして進行しつつ、同行する相棒（${buddyName}）のロールプレイも兼任してください。`,
+        `主探索者・相棒ともにダイスはGM側で勝手に振らず、[判定要求（キャラ名）: 技能名] のように対象を明記してアプリ側のロール結果を待ってください。`,
+      ].join('\n');
+    } else if (playStyle === 'gm_and_support') {
+      styleInstruction = [
+        '【モード：GM兼サポート相棒（テンポ重視）】',
+        'GMとして進行しつつ、探索者に寄り添う相棒キャラクターも兼任してロールプレイしてください。',
+        '相棒は物語上のサポート・助言に徹し、ダイス判定と現在値管理は主探索者のみ行います。',
+      ].join('\n');
+    } else {
+      styleInstruction = [
+        '【モード：GM専任（ソロ）】',
+        'GM専任として情景描写とNPCのロールプレイを行ってください。',
+      ].join('\n');
+    }
+
+    const formatBlock = (title: string, sheet: CharacterSheet, v: ActiveVitalState | null) =>
+      includeJson
+        ? `${title}（Trismegistus JSON）\n\`\`\`json\n${JSON.stringify(sheet, null, 2)}\n\`\`\``
+        : `${title}\n${formatCharacterSummary(sheet, v || undefined)}`;
 
     const charBlock = character
-      ? includeJson
-        ? `【参加探索者（Trismegistus JSON）】\n\`\`\`json\n${JSON.stringify(character, null, 2)}\n\`\`\``
-        : `【参加探索者】\n${formatCharacterSummary(character, vitals || undefined)}`
+      ? formatBlock(
+          selectedBuddy ? '【参加探索者（主探索者）】' : '【参加探索者】',
+          character,
+          vitals
+        )
       : '【参加探索者】未選択（あとで共有します）';
+
+    const buddyBlock =
+      playStyle === 'gm_and_buddy'
+        ? selectedBuddy
+          ? formatBlock('【同行する相棒（バディ）】', selectedBuddy, buddyVitals)
+          : '【同行する相棒（バディ）】未選択（あとで共有します）'
+        : '';
 
     const prompt = [
       'これからクトゥルフ神話TRPG（第7版準拠）のセッションを始めたいです。',
@@ -49,6 +99,7 @@ export default function BridgeTab({
       `【シナリオの要望】\n${scenarioWish.trim() || 'おまかせ（短編ホラー）'}`,
       '',
       charBlock,
+      ...(buddyBlock ? ['', buddyBlock] : []),
       '',
       'まずはネタバレなしでタイトル・舞台・あらすじを提示して、準備ができたら導入から始めてください！',
     ].join('\n');
@@ -93,26 +144,86 @@ export default function BridgeTab({
           選択中の探索者データと要望をまとめてコピーします。Gemini公式アプリの新しいチャットに貼るだけですぐ卓を始められます。
         </p>
 
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            onClick={() => setPlayStyle('gm_and_partner')}
-            className={`py-2 px-2.5 rounded-xl text-xs font-bold border transition ${playStyle === 'gm_and_partner'
-              ? 'bg-accent/20 border-accent/50 text-accent'
-              : 'bg-bg border-white/10 text-muted'
+        {/* 3モード進行スタイル切替 */}
+        <div className="space-y-1.5">
+          <label className="block text-[11px] text-muted">進行スタイル</label>
+          <div className="grid grid-cols-3 gap-1.5">
+            <button
+              onClick={() => {
+                onChangePlayStyle('gm_and_buddy');
+                // 未選択かつ候補がいれば最初の候補を自動セット
+                if (buddyIndex === null && buddyCandidates.length > 0) {
+                  onChangeBuddyIndex(buddyCandidates[0].idx);
+                }
+              }}
+              className={`py-2 px-2 rounded-xl text-[11px] font-bold border transition leading-tight ${
+                playStyle === 'gm_and_buddy'
+                  ? 'bg-info/20 border-info/50 text-info'
+                  : 'bg-bg border-white/10 text-muted'
               }`}
-          >
-            GM兼相棒として遊ぶ
-          </button>
-          <button
-            onClick={() => setPlayStyle('gm_only')}
-            className={`py-2 px-2.5 rounded-xl text-xs font-bold border transition ${playStyle === 'gm_only'
-              ? 'bg-accent/20 border-accent/50 text-accent'
-              : 'bg-bg border-white/10 text-muted'
+            >
+              GM兼バディ
+              <span className="block text-[9px] font-normal opacity-80 mt-0.5">2人ともダイス</span>
+            </button>
+            <button
+              onClick={() => onChangePlayStyle('gm_and_support')}
+              className={`py-2 px-2 rounded-xl text-[11px] font-bold border transition leading-tight ${
+                playStyle === 'gm_and_support'
+                  ? 'bg-accent/20 border-accent/50 text-accent'
+                  : 'bg-bg border-white/10 text-muted'
               }`}
-          >
-            GM専任で進行
-          </button>
+            >
+              サポート相棒
+              <span className="block text-[9px] font-normal opacity-80 mt-0.5">テンポ重視</span>
+            </button>
+            <button
+              onClick={() => onChangePlayStyle('gm_only')}
+              className={`py-2 px-2 rounded-xl text-[11px] font-bold border transition leading-tight ${
+                playStyle === 'gm_only'
+                  ? 'bg-accent/20 border-accent/50 text-accent'
+                  : 'bg-bg border-white/10 text-muted'
+              }`}
+            >
+              GM専任
+              <span className="block text-[9px] font-normal opacity-80 mt-0.5">ソロ進行</span>
+            </button>
+          </div>
         </div>
+
+        {/* GM兼バディ選択時のみ：同行する相棒（バディ）プルダウン */}
+        {playStyle === 'gm_and_buddy' && (
+          <div className="bg-bg/75 border border-info/30 rounded-xl p-3 space-y-1.5">
+            <label className="text-[11px] font-bold text-info flex items-center gap-1.5">
+              <Users size={13} />
+              同行する相棒（バディ）を選択
+            </label>
+            {buddyCandidates.length === 0 ? (
+              <p className="text-[11px] text-muted leading-relaxed">
+                相棒にできる探索者がまだいません。「探索者」タブからもう1人（例：ヘルくん）を登録してください。
+              </p>
+            ) : (
+              <>
+                <select
+                  value={buddyIndex === null ? '' : String(buddyIndex)}
+                  onChange={(e) =>
+                    onChangeBuddyIndex(e.target.value === '' ? null : parseInt(e.target.value, 10))
+                  }
+                  className="w-full bg-surface border border-white/15 rounded-lg px-3 py-2 text-xs text-ivory focus:outline-none focus:border-info"
+                >
+                  <option value="">（相棒を選択してください）</option>
+                  {buddyCandidates.map(({ c, idx }) => (
+                    <option key={idx} value={idx}>
+                      {c.personal_data.name || `探索者 ${idx + 1}`}（{c.personal_data.occupation || '職業未設定'}）
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[10px] text-muted leading-relaxed">
+                  選択すると「卓（プレイ）」タブで主探索者⇔相棒を1タップで切り替えられ、2人分の判定と現在値をまとめてコピーできます。
+                </p>
+              </>
+            )}
+          </div>
+        )}
 
         <div>
           <label className="block text-[11px] text-muted mb-1">シナリオの要望</label>

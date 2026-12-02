@@ -1,8 +1,10 @@
-import { ActiveVitalState, CharacterSheet, SessionMemo } from '../types';
+import { ActiveVitalState, CharacterSheet, PlayStyle, SessionMemo, SessionRecord } from '../types';
 
 const KEYS = {
   CHARACTERS: 'trismegistus_v2_characters',
   SELECTED_INDEX: 'trismegistus_v2_selected_index',
+  BUDDY_INDEX: 'trismegistus_v2_buddy_index',
+  PLAY_STYLE: 'trismegistus_v2_play_style',
   VITALS_MAP: 'trismegistus_v2_vitals_map',
   MEMO: 'trismegistus_v2_memo',
   CUSTOM_CHIPS: 'trismegistus_v2_custom_chips',
@@ -32,6 +34,35 @@ export function loadSelectedIndex(): number {
 
 export function saveSelectedIndex(index: number): void {
   localStorage.setItem(KEYS.SELECTED_INDEX, String(index));
+}
+
+// 相棒（バディ）探索者のインデックス読み書き（未選択は null）
+export function loadBuddyIndex(): number | null {
+  const raw = localStorage.getItem(KEYS.BUDDY_INDEX);
+  if (raw === null || raw === '') return null;
+  const idx = parseInt(raw, 10);
+  return Number.isNaN(idx) || idx < 0 ? null : idx;
+}
+
+export function saveBuddyIndex(index: number | null): void {
+  if (index === null) {
+    localStorage.removeItem(KEYS.BUDDY_INDEX);
+  } else {
+    localStorage.setItem(KEYS.BUDDY_INDEX, String(index));
+  }
+}
+
+// 進行スタイルの読み書き
+export function loadPlayStyle(): PlayStyle {
+  const raw = localStorage.getItem(KEYS.PLAY_STYLE);
+  if (raw === 'gm_and_buddy' || raw === 'gm_and_support' || raw === 'gm_only') {
+    return raw;
+  }
+  return 'gm_and_support';
+}
+
+export function savePlayStyle(style: PlayStyle): void {
+  localStorage.setItem(KEYS.PLAY_STYLE, style);
 }
 
 // 探索者ごとの現在バイタル（インデックスまたは名前キー）
@@ -90,10 +121,35 @@ export function parseCharacterJSON(text: string): { ok: true; data: CharacterShe
     if (!json.personal_data || !json.characteristics || !json.status || !Array.isArray(json.skills)) {
       return { ok: false, error: 'Trismegistus形式の必須項目（personal_data / characteristics / status / skills）が不足しています。' };
     }
+    // v1形式の session_history（scenario_title / outcome / san_change）も自動正規化
+    const rawHistory = Array.isArray(json.session_history) ? json.session_history : [];
+    const normalizedHistory: SessionRecord[] = rawHistory.map((rec: Record<string, unknown>) => {
+      const sanChange = typeof rec.san_change === 'number' ? rec.san_change : 0;
+      const defaultGrowth =
+        sanChange !== 0 ? `SAN変動 ${sanChange > 0 ? '+' : ''}${sanChange}` : '';
+      return {
+        date: typeof rec.date === 'string' ? rec.date : '',
+        scenarioName:
+          typeof rec.scenarioName === 'string'
+            ? rec.scenarioName
+            : typeof rec.scenario_title === 'string'
+            ? rec.scenario_title
+            : '',
+        result:
+          typeof rec.result === 'string'
+            ? rec.result
+            : typeof rec.outcome === 'string'
+            ? rec.outcome
+            : '',
+        growth: typeof rec.growth === 'string' ? rec.growth : defaultGrowth,
+        notes: typeof rec.notes === 'string' ? rec.notes : '',
+      };
+    });
+
     // 欠けやすい配列フィールドは安全に補完
     const normalized: CharacterSheet = {
       ...json,
-      session_history: Array.isArray(json.session_history) ? json.session_history : [],
+      session_history: normalizedHistory,
       special_rewards: Array.isArray(json.special_rewards) ? json.special_rewards : [],
       titles: Array.isArray(json.titles) ? json.titles : [],
       backstory: json.backstory || {
