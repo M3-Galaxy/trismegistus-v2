@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Dices, Users, BookOpen } from 'lucide-react';
+import { Dices, Users, BookOpen, HelpCircle } from 'lucide-react';
 import { ActiveVitalState, AppTab, CharacterSheet, PlayStyle, SessionMemo } from './types';
 import { createInitialVitals } from './lib/dice';
 import {
@@ -21,6 +21,7 @@ import {
 import PlayTab from './components/PlayTab';
 import CharactersTab from './components/CharactersTab';
 import BridgeTab from './components/BridgeTab';
+import HelpModal from './components/HelpModal';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('play');
@@ -36,6 +37,7 @@ export default function App() {
     loadCustomChips()
   );
   const [toast, setToast] = useState<string | null>(null);
+  const [isHelpOpen, setIsHelpOpen] = useState(false);
 
   // ローカルストレージへ自動保存
   useEffect(() => saveCharacters(characters), [characters]);
@@ -147,19 +149,30 @@ export default function App() {
             <p className="text-[10px] text-muted">TRPG Companion for Gemini</p>
           </div>
 
-          {characters.length > 1 && (
-            <select
-              value={safeIndex}
-              onChange={(e) => setSelectedIndex(parseInt(e.target.value, 10))}
-              className="bg-surface border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-ivory max-w-[160px] truncate"
+          <div className="flex items-center gap-2">
+            {characters.length > 1 && (
+              <select
+                value={safeIndex}
+                onChange={(e) => setSelectedIndex(parseInt(e.target.value, 10))}
+                className="bg-surface border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-ivory max-w-[140px] truncate"
+              >
+                {characters.map((c, idx) => (
+                  <option key={idx} value={idx}>
+                    {c.personal_data.name || `探索者 ${idx + 1}`}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsHelpOpen(true)}
+              className="p-2 rounded-lg bg-surface border border-white/15 text-muted hover:text-accent hover:border-accent/40 transition"
+              title="遊び方ガイド"
+              aria-label="遊び方ガイドを開く"
             >
-              {characters.map((c, idx) => (
-                <option key={idx} value={idx}>
-                  {c.personal_data.name || `探索者 ${idx + 1}`}
-                </option>
-              ))}
-            </select>
-          )}
+              <HelpCircle size={16} />
+            </button>
+          </div>
         </header>
 
         {/* メインコンテンツ */}
@@ -209,6 +222,9 @@ export default function App() {
             />
           )}
         </main>
+
+        {/* 遊び方ガイドモーダル */}
+        <HelpModal isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
 
         {/* トースト通知 */}
         {toast && (
